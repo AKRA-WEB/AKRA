@@ -143,6 +143,7 @@ function createSandbox(extraGlobals = {}) {
       return {...user,identityId:'10000000-0000-4000-8000-000000000011',sessionVersion:1,authorizationRevision:'fixture'};
     }
   };
+  sandbox.window.BMDialog={alert:async message=>{alerts.push(message);return true;},cancel(){}};
   const context = vm.createContext(sandbox);
   return {
     context,

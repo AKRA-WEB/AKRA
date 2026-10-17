@@ -2,14 +2,17 @@
 <!DOCTYPE html>
 <html lang="th">
 <head>
-    <script src="js/akra-shell-bridge.js?v=20261009.03"></script>
+    <script src="js/bm-icon-data.js?v=20261014.04"></script>
+    <script src="js/bm-icons.js?v=20261014.04"></script>
+    <script src="js/bm-dialog.js?v=20261014.04"></script>
+    <script src="js/bm-date-display.js?v=20261014.04"></script>
+    <script src="js/akra-shell-bridge.js?v=20261014.04"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>BUYMORETH | เบิกย้ายสินค้า (AKRA)</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171c8f'/%3E%3Cpath d='M7 15 16 9l9 6v10H7z' fill='none' stroke='white' stroke-width='2'/%3E%3Cpath d='M6 15h20M13 25v-6h6v6' stroke='%23e35205' stroke-width='2'/%3E%3C/svg%3E">
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Thai:wght@400;500;600;700;800&display=swap');
         
@@ -341,14 +344,17 @@
 <!-- ================= SYSTEM AUTH & LOG SCRIPT ================= -->
 <script>
     var CURRENT_APP_NAME = "AKRA W5"; 
-    var CURRENT_VERSION = "20261009.03";
+    var CURRENT_VERSION = "20261014.04";
     async function checkAppVersion() {
+        const owner = window.getBmDialogContext();
         try {
             const res = await fetch('version.json?t=' + Date.now());
             if (!res.ok) return true;
             const config = await res.json();
             if (config && config.version && config.version !== CURRENT_VERSION) {
-                alert('พบเวอร์ชันใหม่ กำลังอัปเดตระบบ...');
+                if (!isCurrentW5DialogContext(owner)) return false;
+                await window.BMDialog.alert('พบเวอร์ชันใหม่ กำลังอัปเดตระบบ...', {title:'อัปเดตแอป'});
+                if (!isCurrentW5DialogContext(owner)) return false;
                 const url = new URL(window.location.href);
                 url.searchParams.set('update', Date.now());
                 window.location.replace(url.toString());
@@ -522,9 +528,17 @@
         sessionToken = null;
     }
 
-    function redirectToLogin(message, expectedToken = sessionToken) {
+    function rawW5DialogSession() { try { return localStorage.getItem('akra_w5_session_token'); } catch (_) { return null; } }
+    window.getBmDialogContext = () => [appUser, getW5Token(), currentUser, window.AkraModule?.sessionStamp?.(), rawW5DialogSession()];
+    function isCurrentW5DialogContext(owner) {
+        const current = window.getBmDialogContext();
+        return owner.length === current.length && owner.every((value, index) => value === current[index]);
+    }
+    async function redirectToLogin(message, expectedToken = sessionToken) {
         clearStoredSession(expectedToken);
-        if (message) alert(message);
+        const owner = window.getBmDialogContext();
+        if (message) await window.BMDialog.alert(message, {title:'เข้าสู่ระบบอีกครั้ง'});
+        if (!isCurrentW5DialogContext(owner)) return;
         window.AkraModule.authRequired(MAIN_PORTAL_URL);
     }
 
@@ -562,7 +576,7 @@
                 } catch (_) { /* Verified in-memory session remains usable. */ }
                 return true;
             } catch (_) {
-                redirectToLogin('เซสชันไม่ถูกต้องหรือบัญชีเปลี่ยนแล้ว กรุณาเข้าสู่ระบบใหม่', tokenToVerify);
+                await redirectToLogin('เซสชันไม่ถูกต้องหรือบัญชีเปลี่ยนแล้ว กรุณาเข้าสู่ระบบใหม่', tokenToVerify);
                 return false;
             }
         }
@@ -574,7 +588,7 @@
             return true;
         }
 
-        redirectToLogin('กรุณาเข้าสู่ระบบผ่านหน้า BUYMORETH ก่อนใช้งาน');
+        await redirectToLogin('กรุณาเข้าสู่ระบบผ่านหน้า BUYMORETH ก่อนใช้งาน');
         return false;
     }
 
@@ -680,7 +694,19 @@
                     </span>
                 </div>
 
-                <div v-if="filteredCatalogProducts.length > 0">
+                <div v-if="loadError && dataLoaded" class="w5-empty bg-white p-4 space-y-2" role="alert">
+                    <p class="text-sm font-bold text-slate-700">{{ loadError.title }}</p>
+                    <p class="text-sm text-slate-600">{{ loadError.body }}</p>
+                    <p class="text-sm text-slate-600">แสดงข้อมูลที่โหลดสำเร็จครั้งก่อน</p>
+                    <button type="button" @click="loadData()" :disabled="isLoading" class="px-4 py-2 bg-[#171c8f] text-white rounded-lg font-bold text-sm">ลองอีกครั้ง</button>
+                </div>
+                <div v-if="catalogLoadState === 'loading'" class="w5-empty bg-white p-8 text-center" role="status">กำลังโหลดรายการสินค้า…</div>
+                <div v-else-if="catalogLoadState === 'error'" class="w5-empty bg-white p-8 text-center space-y-2" role="alert">
+                    <p class="text-sm font-bold text-slate-700">{{ loadError.title }}</p>
+                    <p class="text-sm text-slate-600">{{ loadError.body }}</p>
+                    <button type="button" @click="loadData()" :disabled="isLoading" class="px-4 py-2 bg-[#171c8f] text-white rounded-lg font-bold text-sm">ลองอีกครั้ง</button>
+                </div>
+                <div v-else-if="filteredCatalogProducts.length > 0">
                     <table class="w5-ledger">
                         <caption>รายการสินค้าคลัง W5</caption>
                         <thead><tr><th scope="col">สินค้า</th><th scope="col">หมวดหมู่</th><th scope="col">หน่วย</th><th scope="col">คงเหลือ</th><th scope="col">สถานะ</th><th scope="col">เบิก</th></tr></thead>
@@ -844,8 +870,9 @@
             </nav>
             <form v-show="dashboardView === 'overview' || dashboardView === 'history'" @submit.prevent="applyDashboardFilters" class="w5-report-filters" aria-label="ค้นประวัติ W5">
                 <label>ช่วงเวลา<select id="w5-report-period" v-model="dashboardFilters.preset" @change="setDashboardPreset"><option value="today">วันนี้</option><option value="yesterday">เมื่อวาน</option><option value="7d">7 วันล่าสุด</option><option value="30d">30 วันล่าสุด</option><option value="thisMonth">เดือนนี้</option><option value="lastMonth">เดือนก่อน</option><option value="custom">กำหนดเอง</option><option value="all">ทั้งหมดที่มีข้อมูล</option></select></label>
-                <label>ตั้งแต่วันที่<input id="w5-report-start" type="date" v-model="dashboardFilters.startDate" :disabled="dashboardFilters.preset !== 'custom'" @input="dashboardFilterChanged"></label>
-                <label>ถึงวันที่<input id="w5-report-end" type="date" v-model="dashboardFilters.endDate" :disabled="dashboardFilters.preset !== 'custom'" @input="dashboardFilterChanged"></label>
+                <label>ตั้งแต่วันที่<input id="w5-report-start" type="date" v-model="dashboardFilters.startDate" :disabled="dashboardFilters.preset !== 'custom'" @input="dashboardFilterChanged" aria-describedby="w5-date-hint"></label>
+                <small id="w5-date-hint" class="text-xs text-slate-600">วันที่แสดงเป็น พ.ศ. · เลือกวันตามปฏิทินของอุปกรณ์</small>
+                <label>ถึงวันที่<input id="w5-report-end" aria-describedby="w5-date-hint" type="date" v-model="dashboardFilters.endDate" :disabled="dashboardFilters.preset !== 'custom'" @input="dashboardFilterChanged"></label>
                 <label>ประเภท<select id="w5-report-type" v-model="dashboardFilters.type" @change="dashboardFilterChanged"><option value="">รับเข้า / เบิกออก / ปรับสต็อก</option><option value="in">รับเข้า</option><option value="out">เบิกออก</option><option value="adjust">ปรับสต็อก</option></select></label>
                 <label class="w5-filter-wide">สินค้า<select id="w5-report-product" v-model="dashboardFilters.productId" @change="dashboardFilterChanged"><option value="">สินค้าทั้งหมด</option><option v-for="item in dashboardOptions.products.filter(item => item.id !== null)" :key="item.id" :value="item.id">{{ item.name }} · #{{ item.id }}{{ item.active === false ? ' (เลิกใช้)' : '' }}</option></select></label>
                 <label>ผู้ทำรายการ<select id="w5-report-user" v-model="dashboardFilters.user" @change="dashboardFilterChanged"><option :value="null">ทุกคน</option><option v-for="user in dashboardOptions.users" :key="user" :value="user">{{ user || '(ไม่ระบุผู้ทำรายการ)' }}</option></select></label>
@@ -859,7 +886,7 @@
             <div v-else-if="!dashboardReport && (dashboardView === 'overview' || dashboardView === 'history') && !dashboardValidation" role="status" class="w5-report-state">เลือกฟิลเตอร์แล้วกด “ค้นข้อมูล” เพื่อดูผลครบทุกหน้าของช่วงเวลานั้น</div>
             <template v-if="dashboardReport && !dashboardLoading">
                 <div v-show="dashboardView === 'overview' || dashboardView === 'history'" class="w5-report-toolbar">
-                    <p class="w5-report-note">{{ dashboardPeriodLabel }} · {{ formatDashboardNumber(dashboardReport.total) }} รายการ · ข้อมูลถึง {{ formatDate(dashboardReport.snapshotAt) }}</p>
+                    <p class="w5-report-note">{{ dashboardPeriodLabel }} · {{ formatDashboardNumber(dashboardReport.total) }} รายการ · ข้อมูลถึง {{ formatThaiDateTime(dashboardReport.snapshotAt) }}</p>
                     <button id="w5-report-export" type="button" @click="exportDashboardCSV" :disabled="dashboardExporting || dashboardReport.total === 0" class="w5-report-button"><i class="fas fa-download" aria-hidden="true"></i> {{ dashboardExporting ? 'กำลังรวบรวม ' + dashboardExportProgress + ' รายการ' : 'CSV ทั้งหมดตามฟิลเตอร์' }}</button>
                 </div>
                 <p v-if="dashboardExportError" role="alert" class="w5-report-state error">{{ dashboardExportError }}</p>
@@ -888,7 +915,7 @@
                             </div>
                         </div>
                         <div v-if="dashboardSelectedTrend" class="w5-trend-detail">
-                            <label for="w5-trend-period">ดูรายละเอียดวัน / เดือน<select id="w5-trend-period" :value="dashboardSelectedTrend.date" @change="dashboardTrendDate = $event.target.value"><option v-for="trend in dashboardTrends" :key="trend.date" :value="trend.date">{{ trend.date }}</option></select></label>
+                            <label for="w5-trend-period">ดูรายละเอียดวัน / เดือน<select id="w5-trend-period" :value="dashboardSelectedTrend.date" @change="dashboardTrendDate = $event.target.value"><option v-for="trend in dashboardTrends" :key="trend.date" :value="trend.date">{{ formatThaiPeriodDate(trend.date) }}</option></select></label>
                             <dl class="w5-trend-counts" aria-live="polite" aria-atomic="true"><div><dt>รวมรายการ</dt><dd>{{ formatDashboardNumber(dashboardSelectedTrend.movementCount) }}</dd></div><div><dt>รับเข้า</dt><dd>{{ formatDashboardNumber(dashboardSelectedTrend.inCount) }}</dd></div><div><dt>เบิกออก</dt><dd>{{ formatDashboardNumber(dashboardSelectedTrend.outCount) }}</dd></div><div><dt>ปรับสต็อก</dt><dd>{{ formatDashboardNumber(dashboardSelectedTrend.adjustCount) }}</dd></div></dl>
                         </div>
                     </section>
@@ -897,12 +924,12 @@
                 <div v-show="dashboardView === 'history'" class="w5-report-section">
                     <h3>ประวัติการเคลื่อนไหว</h3><p class="w5-report-note">แสดงชื่อและผู้ทำรายการตามที่บันทึกไว้ · ยอดปรับสต็อกแสดงผลต่างพร้อมเครื่องหมาย · รายการ [ยกเลิก] คือการเคลื่อนไหวกลับทิศ</p>
                     <div v-if="!dashboardReport.total" role="status" class="w5-report-state">ไม่พบรายการตามฟิลเตอร์นี้ ลองขยายช่วงเวลา หรือล้างฟิลเตอร์</div>
-                    <table v-else class="w5-report-table responsive w5-report-history-table"><caption class="sr-only">ประวัติ W5 ตามฟิลเตอร์ เรียงวันที่รายการล่าสุดก่อน</caption><thead><tr><th>วันที่รายการ</th><th>สินค้า</th><th>ประเภท</th><th class="numeric">จำนวน</th><th>ผู้ทำรายการ</th><th>ที่มา GR</th></tr></thead><tbody><tr v-for="row in dashboardReport.history" :key="row.id"><td data-label="วันที่รายการ"><div>{{ formatDate(row.eventAt) }}<small v-if="row.dateSource === 'createdAtFallback'">ใช้เวลาบันทึกเข้าระบบ: วันที่เดิมไม่สมบูรณ์</small><small v-else>เดิม: {{ row.date }} {{ row.time }}</small></div></td><td data-label="สินค้า"><div><button type="button" @click="showDashboardProduct(row)" :disabled="!row.productId" class="w5-report-link">{{ row.productName }}</button><small>{{ row.productId ? '#' + row.productId : 'ไม่มีรหัสสินค้าเดิม' }}</small></div></td><td data-label="ประเภท" :class="'w5-movement-' + row.type">{{ dashboardTypeLabel(row.type) }}{{ row.productName.includes('[ยกเลิก]') ? ' (กลับทิศ)' : '' }}</td><td data-label="จำนวน" class="numeric"><div>{{ formatDashboardSigned(row.signedQty) }}<small>{{ row.unit || 'ไม่ระบุหน่วยเดิม' }}</small></div></td><td data-label="ผู้ทำรายการ">{{ row.user || 'ไม่ระบุ' }}</td><td data-label="ที่มา GR">{{ row.refGrItemId || 'ไม่มีการเชื่อม GR' }}</td></tr></tbody></table>
+                    <table v-else class="w5-report-table responsive w5-report-history-table"><caption class="sr-only">ประวัติ W5 ตามฟิลเตอร์ เรียงวันที่รายการล่าสุดก่อน</caption><thead><tr><th>วันที่รายการ</th><th>สินค้า</th><th>ประเภท</th><th class="numeric">จำนวน</th><th>ผู้ทำรายการ</th><th>ที่มา GR</th></tr></thead><tbody><tr v-for="row in dashboardReport.history" :key="row.id"><td data-label="วันที่รายการ"><div>{{ formatThaiDateTime(row.eventAt) }}<small v-if="row.dateSource === 'createdAtFallback'">ใช้เวลาบันทึกเข้าระบบ: วันที่เดิมไม่สมบูรณ์</small><small v-else>เดิม: {{ formatThaiDisplayDate(row.date) }} {{ row.time }}</small></div></td><td data-label="สินค้า"><div><button type="button" @click="showDashboardProduct(row)" :disabled="!row.productId" class="w5-report-link">{{ row.productName }}</button><small>{{ row.productId ? '#' + row.productId : 'ไม่มีรหัสสินค้าเดิม' }}</small></div></td><td data-label="ประเภท" :class="'w5-movement-' + row.type">{{ dashboardTypeLabel(row.type) }}{{ row.productName.includes('[ยกเลิก]') ? ' (กลับทิศ)' : '' }}</td><td data-label="จำนวน" class="numeric"><div>{{ formatDashboardSigned(row.signedQty) }}<small>{{ row.unit || 'ไม่ระบุหน่วยเดิม' }}</small></div></td><td data-label="ผู้ทำรายการ">{{ row.user || 'ไม่ระบุ' }}</td><td data-label="ที่มา GR">{{ row.refGrItemId || 'ไม่มีการเชื่อม GR' }}</td></tr></tbody></table>
                     <div v-if="dashboardReport.total" class="w5-report-pages"><span class="w5-report-note">{{ dashboardReport.page.offset + 1 }}–{{ dashboardReport.page.offset + dashboardReport.history.length }} จาก {{ dashboardReport.total }} รายการ</span><div class="flex gap-2"><button id="w5-report-prev" type="button" @click="changeDashboardPage(-1)" :disabled="dashboardLoading || dashboardReport.page.offset === 0" class="w5-report-button">ก่อนหน้า</button><button id="w5-report-next" type="button" @click="changeDashboardPage(1)" :disabled="dashboardLoading || !dashboardReport.page.hasMore" class="w5-report-button">ถัดไป</button></div></div>
                 </div>
 
             </template>
-            <section v-if="dashboardView === 'stock' && dashboardInventory" class="w5-report-section"><h3>สต็อกปัจจุบัน</h3><p class="w5-report-note">ยอด ณ {{ formatDate(dashboardInventory.asOf) }} · ไม่เปลี่ยนตามฟิลเตอร์ประวัติ</p><dl class="w5-report-metrics"><div><dt>สินค้าทั้งหมด</dt><dd>{{ dashboardInventory.summary.productCount }}</dd></div><div><dt>หมดสต็อก</dt><dd>{{ dashboardInventory.summary.zeroStockCount }}</dd></div><div><dt>ใกล้หมด (มากกว่า 0 และต่ำกว่า 20)</dt><dd>{{ dashboardInventory.summary.lowStockCount }}</dd></div></dl><p class="w5-report-note mt-4">ยอดแยกหน่วย: <span v-for="(unit,index) in dashboardInventory.summary.byUnit" :key="index">{{ index ? ' · ' : '' }}{{ formatDashboardNumber(unit.stock) }} {{ unit.unit || 'ไม่ระบุหน่วย' }} ({{ unit.productCount }} สินค้า)</span></p><div class="w5-stock-filters"><label>ค้นสต็อกปัจจุบัน<input id="w5-stock-query" type="search" v-model="dashboardStockQuery" placeholder="ชื่อสินค้า หรือรหัสสินค้า"></label><label>สถานะ<select id="w5-stock-status" v-model="dashboardStockStatus"><option value="all">ทั้งหมด</option><option value="out">หมดสต็อก</option><option value="low">ใกล้หมด</option><option value="good">พร้อมเบิก</option></select></label></div><table v-if="dashboardStockProducts.length" class="w5-report-table responsive"><thead><tr><th style="width:55%">สินค้า</th><th class="numeric">คงเหลือ</th><th>สถานะ</th><th>ประวัติ</th></tr></thead><tbody><tr v-for="item in dashboardStockProducts" :key="item.id"><td data-label="สินค้า"><div>{{ item.name }}<small>#{{ item.id }}</small></div></td><td data-label="คงเหลือ" class="numeric">{{ formatDashboardNumber(item.stock) }} {{ item.unit || 'ไม่ระบุหน่วย' }}</td><td data-label="สถานะ"><span class="w5-status" :class="catalogStockState(item).kind">{{ catalogStockState(item).text }}</span></td><td data-label="ประวัติ"><button type="button" @click="showDashboardProduct({productId:item.id})" class="w5-report-link">ดูประวัติ</button></td></tr></tbody></table><div v-else class="w5-report-state" role="status">ไม่พบสินค้าตามคำค้นหรือสถานะที่เลือก</div></section>
+            <section v-if="dashboardView === 'stock' && dashboardInventory" class="w5-report-section"><h3>สต็อกปัจจุบัน</h3><p class="w5-report-note">ยอด ณ {{ formatThaiDateTime(dashboardInventory.asOf) }} · ไม่เปลี่ยนตามฟิลเตอร์ประวัติ</p><dl class="w5-report-metrics"><div><dt>สินค้าทั้งหมด</dt><dd>{{ dashboardInventory.summary.productCount }}</dd></div><div><dt>หมดสต็อก</dt><dd>{{ dashboardInventory.summary.zeroStockCount }}</dd></div><div><dt>ใกล้หมด (มากกว่า 0 และต่ำกว่า 20)</dt><dd>{{ dashboardInventory.summary.lowStockCount }}</dd></div></dl><p class="w5-report-note mt-4">ยอดแยกหน่วย: <span v-for="(unit,index) in dashboardInventory.summary.byUnit" :key="index">{{ index ? ' · ' : '' }}{{ formatDashboardNumber(unit.stock) }} {{ unit.unit || 'ไม่ระบุหน่วย' }} ({{ unit.productCount }} สินค้า)</span></p><div class="w5-stock-filters"><label>ค้นสต็อกปัจจุบัน<input id="w5-stock-query" type="search" v-model="dashboardStockQuery" placeholder="ชื่อสินค้า หรือรหัสสินค้า"></label><label>สถานะ<select id="w5-stock-status" v-model="dashboardStockStatus"><option value="all">ทั้งหมด</option><option value="out">หมดสต็อก</option><option value="low">ใกล้หมด</option><option value="good">พร้อมเบิก</option></select></label></div><table v-if="dashboardStockProducts.length" class="w5-report-table responsive"><thead><tr><th style="width:55%">สินค้า</th><th class="numeric">คงเหลือ</th><th>สถานะ</th><th>ประวัติ</th></tr></thead><tbody><tr v-for="item in dashboardStockProducts" :key="item.id"><td data-label="สินค้า"><div>{{ item.name }}<small>#{{ item.id }}</small></div></td><td data-label="คงเหลือ" class="numeric">{{ formatDashboardNumber(item.stock) }} {{ item.unit || 'ไม่ระบุหน่วย' }}</td><td data-label="สถานะ"><span class="w5-status" :class="catalogStockState(item).kind">{{ catalogStockState(item).text }}</span></td><td data-label="ประวัติ"><button type="button" @click="showDashboardProduct({productId:item.id})" class="w5-report-link">ดูประวัติ</button></td></tr></tbody></table><div v-else class="w5-report-state" role="status">ไม่พบสินค้าตามคำค้นหรือสถานะที่เลือก</div></section>
             <div v-if="!dashboardInventory && dashboardView === 'stock' && !dashboardLoading && !dashboardError" class="w5-report-state">กด “อัปเดตข้อมูล” เพื่อโหลดสต็อกปัจจุบัน</div>
             <!-- History Section -->
             <div v-show="dashboardView === 'recent'" class="space-y-2.5 pt-2">
@@ -924,7 +951,7 @@
                                 <p class="text-[10px] text-slate-400 mt-0.5 flex items-center gap-1">
                                     <span><i class="fas fa-user-circle text-slate-300 mr-1"></i>{{ log.user }}</span>
                                     <span>•</span>
-                                    <span>{{ log.time ? formatDisplayDate(log.date) + ' ' + formatDisplayTime(log.time) : formatDate(log.date) }}</span>
+                                    <span>{{ log.time ? formatThaiDisplayDate(log.date) + ' ' + formatDisplayTime(log.time) : formatThaiDateTime(log.date) }}</span>
                                 </p>
                             </div>
                             <div class="flex items-center gap-2 shrink-0">
@@ -1177,41 +1204,6 @@
         </div>
     </transition>
 
-    <!-- General Message Box / Alert Modal -->
-    <transition name="fade">
-        <div v-if="messageBox.show" class="w5-dialog-overlay fixed inset-0 flex items-center justify-center p-4 z-[65]">
-            <div class="bg-white rounded-2xl p-5 w-full max-w-xs shadow-2xl space-y-3 text-center">
-                <div class="w-12 h-12 rounded-full flex items-center justify-center mx-auto text-xl" :class="messageBox.isError ? 'bg-rose-100 text-rose-600' : 'bg-emerald-100 text-emerald-600'">
-                    <i :class="messageBox.isError ? 'fas fa-exclamation-circle' : 'fas fa-check-circle'"></i>
-                </div>
-                <h3 class="text-base font-extrabold text-slate-900">{{ messageBox.title }}</h3>
-                <p class="text-xs text-slate-600 whitespace-pre-line leading-relaxed">{{ messageBox.message }}</p>
-                <button @click="messageBox.show = false" class="w-full bg-slate-900 hover:bg-black text-white font-extrabold py-2.5 rounded-xl text-xs transition">
-                    ตกลง
-                </button>
-            </div>
-        </div>
-    </transition>
-
-    <!-- General Confirm Dialog -->
-    <transition name="fade">
-        <div v-if="confirmDialog.show" class="w5-dialog-overlay fixed inset-0 flex items-center justify-center p-4 z-[65]">
-            <div class="bg-white rounded-2xl p-5 w-full max-w-xs shadow-2xl space-y-3.5">
-                <h3 class="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-                    <i :class="confirmDialog.iconClass"></i> {{ confirmDialog.title }}
-                </h3>
-                <p class="text-xs text-slate-600 whitespace-pre-line leading-relaxed">{{ confirmDialog.message }}</p>
-                <div class="flex gap-2">
-                    <button @click="confirmDialog.show = false" :disabled="isSubmitting" class="flex-1 bg-slate-100 text-slate-700 font-bold py-2.5 rounded-xl text-xs">ยกเลิก</button>
-                    <button @click="executeConfirmDialog" :disabled="isSubmitting" class="flex-1 text-white font-extrabold py-2.5 rounded-xl text-xs flex justify-center items-center gap-1.5 shadow-md" :class="confirmDialog.btnClass">
-                        <i v-if="isSubmitting" class="fas fa-circle-notch fa-spin"></i>
-                        <span>ยืนยัน</span>
-                    </button>
-                </div>
-            </div>
-        </div>
-    </transition>
-
     <!-- Transaction Confirmation Modal -->
     <transition name="fade">
         <div v-if="showModal" class="w5-dialog-overlay fixed inset-0 flex items-center justify-center p-4 z-[55]">
@@ -1342,10 +1334,8 @@
                 customTags: {},
                 showDropdown: false, showModal: false, showToast: false, toastMessage: '',
                 masterSearchResults: [], isSearchingMaster: false, showMasterDropdown: false, masterSearchDebounceTimer: null,
-                isLoading: false, isSilentLoading: false, isSubmitting: false, isOnline: WEB_APP_URL.trim() !== '',
+                isLoading: false, isSilentLoading: false, loadError: null, dataLoaded: false, isSubmitting: false, isOnline: WEB_APP_URL.trim() !== '',
                 
-                messageBox: { show: false, title: '', message: '', isError: false },
-                confirmDialog: { show: false, title: '', message: '', iconClass: '', btnClass: '', action: null, payload: null },
                 editModal: { show: false, id: null, oldName: '', newName: '', oldCategory: 'auto', newCategory: 'auto' },
                 pickModal: { show: false, item: null, actualQty: 0 },
                 adjustModal: { show: false, id: null, name: '', oldStock: 0, newStock: 0, unit: '' },
@@ -1358,9 +1348,14 @@
             }
         },
         computed: {
+            catalogLoadState() {
+                if (this.isLoading && !this.isSilentLoading) return 'loading';
+                if (this.loadError && !this.dataLoaded) return 'error';
+                return this.dataLoaded ? 'ready' : 'loading';
+            },
             dashboardPeriodLabel() {
                 if (!this.dashboardApplied) return '';
-                return this.dashboardApplied.startDate ? this.dashboardApplied.startDate + ' ถึง ' + this.dashboardApplied.endDate : 'ทุกช่วงที่มีข้อมูล';
+                return this.dashboardApplied.startDate ? this.formatThaiDisplayDate(this.dashboardApplied.startDate) + ' ถึง ' + this.formatThaiDisplayDate(this.dashboardApplied.endDate) : 'ทุกช่วงที่มีข้อมูล';
             },
             dashboardTrends() {
                 const rows = this.dashboardReport?.trends || [];
@@ -1634,6 +1629,7 @@
                 } finally { if (generation === this.dashboardExportGeneration) this.dashboardExporting = false; }
             },
             invalidateSession() {
+                window.BMDialog?.cancel();
                 this.isAuthorized = false;
                 this.authMessage = 'บัญชีหรือสิทธิ์เปลี่ยนแล้ว กรุณาเข้าใช้งานจาก BUYMORETH และตรวจสอบผลรายการก่อนส่งซ้ำ';
                 this.dataRevision++;
@@ -1641,6 +1637,7 @@
                 this.dashboardInventory = null;
                 this.dashboardOptions = { products: [], users: [], range: { firstDate: null, lastDate: null } };
                 this.products = []; this.history = []; this.pickList = []; this.customTags = {}; this.masterSearchResults = [];
+                this.dataLoaded = false; this.loadError = null;
                 appUser = null; currentUser = null; sessionToken = null;
             },
             loadCustomTags() {
@@ -1763,10 +1760,26 @@
             },
             getProductUnit(id) { const p = this.products.find(p => p.id === id); return p ? (p.unit || 'ชิ้น') : 'ชิ้น'; },
             getProductUnitByName(name) { const p = this.products.find(p => p.name === name.replace(' [ยกเลิก]', '')); return p ? (p.unit || 'ชิ้น') : 'ชิ้น'; },
-            showAlert(title, message, isError = true) { this.messageBox = { show: true, title, message, isError }; },
-            showConfirmUI(title, message, btnClass, iconClass, actionFn, payload) { this.confirmDialog = { show: true, title, message, btnClass, iconClass, action: actionFn, payload }; },
-            async executeConfirmDialog() { if(this.confirmDialog.action) await this.confirmDialog.action(this.confirmDialog.payload); this.confirmDialog.show = false; },
+            showAlert(title, message, isError = true) { return window.BMDialog.alert(message, {title, variant:isError ? 'danger' : 'default'}); },
+            showConfirmUI(title, message, btnClass, iconClass, actionFn, payload) {
+                if (this.isSubmitting) return;
+                const owner = window.getBmDialogContext(), revision = this.dataRevision;
+                const classes = `${btnClass || ''} ${iconClass || ''}`, variant = /rose|red/.test(classes) ? 'danger' : /amber|yellow/.test(classes) ? 'warning' : 'default';
+                return window.BMDialog.run('w5-action', message, () => {
+                    if (!this.isAuthorized || this.isSubmitting) return;
+                    return actionFn.call(this, payload);
+                }, {title, variant}).then(executed => {
+                    if (!executed && !isCurrentW5DialogContext(owner) && this.isAuthorized && !document.hidden && revision === this.dataRevision) {
+                        this.triggerToast('ยกเลิกการยืนยัน เนื่องจากบัญชีหรือเซสชันเปลี่ยนแล้ว กรุณาตรวจรายการใหม่ก่อนยืนยันอีกครั้ง');
+                    }
+                    return executed;
+                });
+            },
+
             triggerToast(msg) { this.toastMessage = msg; this.showToast = true; setTimeout(() => { this.showToast = false; }, 3000); },
+            formatThaiDisplayDate(val) { return window.BMDateDisplay.date(val); },
+            formatThaiPeriodDate(val) { return String(val).length === 7 ? window.BMDateDisplay.date(val + '-01').replace(/^\d+\s+/, '') : window.BMDateDisplay.date(val); },
+            formatThaiDateTime(val) { return window.BMDateDisplay.dateTime(val); },
             formatDisplayDate(val) { if (!val) return ''; if (String(val).includes('/')) return val; try { const d = new Date(val); return isNaN(d.getTime()) ? val : d.toLocaleDateString('en-GB', { timeZone: 'Asia/Bangkok', day: '2-digit', month: '2-digit', year: '2-digit' }); } catch (e) { return val; } },
             formatDisplayTime(val) { if (!val) return ''; if (String(val).includes(':') && String(val).length <= 8) return val; try { const d = new Date(val); return isNaN(d.getTime()) ? val : d.toLocaleTimeString('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); } catch (e) { return val; } },
             formatDate(dateString) { if (!dateString) return ''; try { const date = new Date(dateString); return isNaN(date.getTime()) ? dateString : date.toLocaleString('en-GB', { timeZone: 'Asia/Bangkok', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).replace(', ', ' - '); } catch (e) { return dateString; } },
@@ -1896,11 +1909,13 @@
                 if (!this.isAuthorized || !this.isOnline) return;
                 const owner = appUser;
                 this.isSilentLoading = silent;
+                if (!silent) this.loadError = null;
                 const cached = getCache('AKRA_WMS_DATA', AKRA_CACHE_TTL);
                 if (cached && !silent) {
                     if (cached.products) this.products = cached.products.sort((a,b) => a.name.localeCompare(b.name, 'th'));
                     if (cached.history) this.history = cached.history;
                     if (cached.pickList) this.pickList = cached.pickList;
+                    this.dataLoaded = true;
                 } else if (!silent) {
                     this.isLoading = true;
                 }
@@ -1913,8 +1928,10 @@
                     const data = await response.json();
                     if (!isCurrentW5Session(owner, token) || revision !== this.dataRevision) return;
                     if (response.status === 401 || response.status === 403) { this.invalidateSession(); return; }
-                    if (!response.ok || data.success === false) throw new Error(data.error || 'load_failed');
+                    if (!response.ok || data.success === false) throw Object.assign(new Error(data.reason || data.error || 'load_failed'), {reason:data.reason || data.error, status:response.status});
                     this.lastDataLoadedAt = Date.now();
+                    this.dataLoaded = true;
+                    this.loadError = null;
                     if (data.products) {
                         this.products = data.products.sort((a,b) => a.name.localeCompare(b.name, 'th'));
                         setCache('AKRA_WMS_DATA', data);
@@ -1924,6 +1941,7 @@
                 } catch (error) {
                     if (!isCurrentW5Session(owner, token) || revision !== this.dataRevision) return;
                     if (window.isPreviewEnv && this.products.length === 0) {
+                        this.dataLoaded = true;
                         this.products = [
                             { id: 1, name: "^Z/วิปปิ้งครีม Rich's โกลด์ (ลัง12x907g)", stock: 24, unit: "ลัง", category: "chilled" },
                             { id: 2, name: "^Z/สตรอเบอร์รี่ แช่แข็ง Castella เกรดA (ลัง10x1kg)", stock: 8, unit: "ลัง", category: "chilled" },
@@ -1943,8 +1961,13 @@
                             { pickId: "1", productId: 1, productName: "^Z/วิปปิ้งครีม Rich's โกลด์ (ลัง12x907g)", qty: 4, requestedBy: "กิตติพงษ์", timeStr: this.getTodayStr() + " 10:30" },
                             { pickId: "2", productId: 8, productName: "Z/นมข้นจืด พาเลซ แดง (ถาด48กป.)", qty: 10, requestedBy: "นภัสสร", timeStr: this.getTodayStr() + " 11:15" }
                         ];
-                    } else if (!silent && !cached) {
-                        this.showAlert('ข้อผิดพลาด', 'ไม่สามารถโหลดข้อมูลจากระบบได้', true);
+                    } else if (!silent) {
+                        const network = error.name === 'AbortError' || error.name === 'TypeError' || error.reason === 'request_timeout';
+                        this.loadError = network
+                            ? {title:'เชื่อมต่อไม่ได้', body:'ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง'}
+                            : error.status >= 500 || ['internal_error','service_unavailable'].includes(error.reason)
+                                ? {title:'ระบบขัดข้องชั่วคราว', body:'ลองอีกครั้งในอีกสักครู่ ถ้ายังไม่ได้ให้แจ้งผู้ดูแล'}
+                                : {title:'โหลดรายการไม่สำเร็จ', body:'ลองโหลดรายการสินค้าอีกครั้ง'};
                     }
                 } finally {
                     if (isCurrentW5Session(owner, token) && revision === this.dataRevision) {
@@ -1965,6 +1988,12 @@
                 }
                 const owner = appUser, token = getW5Token();
                 if (!this.isAuthorized || !owner || !token || window.isPreviewEnv) return false;
+                const adjustment = payload?.action === 'adjustStock';
+                const showUnconfirmedAdjustment = () => this.showAlert(
+                    'ตรวจสอบผลการบันทึก',
+                    'ยังยืนยันผลการบันทึกไม่ได้ กรุณาตรวจสอบยอดปัจจุบันก่อนลองบันทึกซ้ำ',
+                    true
+                );
                 this.isLoading = true; this.isSilentLoading = false;
                 this.dataRevision++;
                 this.dataMutationPending = true;
@@ -1979,9 +2008,19 @@
                         },
                         body: JSON.stringify(bodyPayload)
                     });
-                    const resJson = await response.json();
+                    let resJson;
+                    try {
+                        resJson = await response.json();
+                    } catch (error) {
+                        if (!adjustment || ![401, 403].includes(response.status)) throw error;
+                        resJson = {};
+                    }
                     if (!isCurrentW5Session(owner, token)) return false;
-                    if (!response.ok || resJson.success === false) {
+                    if (adjustment && (!resJson || typeof resJson !== 'object' || Array.isArray(resJson))) {
+                        resJson = {};
+                    }
+                    const explicitAdjustmentError = adjustment && typeof resJson.error === 'string' && resJson.error.trim();
+                    if (!response.ok || resJson.success === false || explicitAdjustmentError) {
                         const errMsg = resJson.error || 'เกิดข้อผิดพลาดในการบันทึกข้อมูล';
                         if (response.status === 401 || errMsg === 'invalid_or_expired_token' || errMsg === 'no_token') {
                             clearStoredSession();
@@ -1996,14 +2035,23 @@
                             this.showAlert('ไม่มีสิทธิ์เข้าถึง', 'คุณไม่มีสิทธิ์ดำเนินการในส่วนนี้', true);
                             return false;
                         }
+                        if (adjustment && response.status >= 500 && (!explicitAdjustmentError || errMsg === 'internal_error')) {
+                            showUnconfirmedAdjustment();
+                            return false;
+                        }
                         this.showAlert('ข้อผิดพลาด', errMsg, true);
+                        return false;
+                    }
+                    if (adjustment && resJson.success !== true) {
+                        showUnconfirmedAdjustment();
                         return false;
                     }
                     window.AkraModule?.markSaved?.();
                     return resJson || true;
                 } catch (error) {
                     if (!isCurrentW5Session(owner, token)) return false;
-                    this.showAlert('ข้อผิดพลาด', 'เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์', true);
+                    if (adjustment) showUnconfirmedAdjustment();
+                    else this.showAlert('ข้อผิดพลาด', 'เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์', true);
                     return false;
                 } finally {
                     this.dataMutationPending = false;

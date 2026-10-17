@@ -9,6 +9,7 @@ function fixture(){
     let config;const storage=new Map(),requests=[],events={},alerts=[];
     const window={location:{hostname:'fixture.invalid',search:'?sso=synthetic-token',pathname:'/AKRA/'},history:{replaceState(){window.location.search='';}},addEventListener:(name,fn)=>events[name]=fn,removeEventListener:name=>delete events[name],
         AkraModule:{embedded:false,isLocalPreview:()=>false,getToken:()=>'',authRequired(){},verifySession:async()=>({...oldOwner})}};
+    window.BMDialog={alert:async message=>{alerts.push(message);return true;},cancel(){}};
     const c=vm.createContext({window,URLSearchParams,Date,console,document:{title:'Fixture',hidden:false,addEventListener(){},removeEventListener(){}},
         localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)},
         alert:message=>alerts.push(message),setTimeout:()=>0,clearTimeout(){},setInterval:()=>0,clearInterval(){},

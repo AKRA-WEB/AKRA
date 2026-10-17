@@ -37,6 +37,7 @@ const vueScript = inlineScripts[1];
 function createSandbox(extraGlobals = {}) {
   const storage = {};
   const downloads = [];
+  const messages = [];
   let locationUrl = 'https://akra-web.github.io/AKRA/';
   let vueAppConfig = null;
 
@@ -120,6 +121,7 @@ function createSandbox(extraGlobals = {}) {
     ...extraGlobals
   };
 
+  sandbox.window.BMDialog={alert:async(message, options)=>{messages.push({message, ...options});return true;},cancel(){}};
   // Synthetic Main session boundary for this UI fixture; this is not
   // cryptographic verification or server-side authorization evidence.
   sandbox.window.AkraModule = {
@@ -136,7 +138,7 @@ function createSandbox(extraGlobals = {}) {
   };
 
   const context = vm.createContext(sandbox);
-  return { context, storage, downloads, getVueConfig: () => vueAppConfig };
+  return { context, storage, downloads, messages, getVueConfig: () => vueAppConfig };
 }
 
 function makeMockJwt(payload) {
@@ -164,7 +166,7 @@ async function runWorkflowTests() {
     { id: 110, name: 'ถ้วยฟอยล์ พร้อมอบ Star *แยกฝา* (ลัง12x50pcs)', stock: 0, unit: 'ลัง' }
   ];
 
-  const { context, storage, downloads, getVueConfig } = createSandbox({
+  const { context, storage, downloads, messages, getVueConfig } = createSandbox({
     fetch: async (url, options) => {
       if (url.includes('version.json')) {
         return { ok: true, status: 200, json: async () => ({ version: versionJson.version }) };
@@ -350,9 +352,9 @@ async function runWorkflowTests() {
     assert.strictEqual(targetProduct.stock, 50, 'Invalid quantity must preserve stock');
     assert.strictEqual(instance.history.length, 0, 'Invalid quantity must preserve history');
     assert.strictEqual(instance.isSubmitting, false);
-    assert.strictEqual(instance.messageBox.show, true);
+    assert.ok(messages.at(-1).message, 'Invalid quantity surfaces an in-page alert');
   }
-  instance.messageBox.show = false;
+  messages.length = 0;
   instance.stepperModal.qty = 2;
   instance.updateModalCalculation();
   assert.strictEqual(instance.stepperModal.qty, 2, 'A replacement quantity can start with 2');
