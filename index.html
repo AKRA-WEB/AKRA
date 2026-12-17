@@ -263,6 +263,7 @@
         .w5-report-filters label, .w5-stock-filters label { display:flex; flex-direction:column; gap:6px; color:#36445a; font-size:12px; font-weight:600; min-width:0; }
         .w5-report-filters input, .w5-report-filters select, .w5-stock-filters input, .w5-stock-filters select { width:100%; min-width:0; padding:10px 12px; border:1px solid #bbc5d5; background:#fff; color:#182234; font-weight:400; }
         .w5-report-filters .w5-filter-wide { grid-column:span 2; }
+        #w5-date-hint { grid-column:1 / -1; }
         .w5-filter-actions { display:flex; align-items:end; gap:8px; flex-wrap:wrap; }
         .w5-report-button { border:1px solid #bbc5d5; border-radius:8px; padding:0 14px; color:#36445a; background:#fff; font-weight:600; }
         .w5-report-button:hover:not(:disabled) { background:#f1f4f8; }
@@ -345,10 +346,28 @@
 <script>
     var CURRENT_APP_NAME = "AKRA W5"; 
     var CURRENT_VERSION = "20261014.04";
+    function fetchWithTimeout(url, options = {}, timeoutMs = 25000, externalController = null) {
+        const controller = externalController || (typeof AbortController === 'function' ? new AbortController() : null);
+        let timedOut = false;
+        const timer = controller ? setTimeout(() => {
+            timedOut = true;
+            try { controller.abort(); } catch (_) {}
+        }, timeoutMs) : null;
+        const fetchOptions = controller ? { ...options, signal: controller.signal } : options;
+        return Promise.resolve(fetch(url, fetchOptions)).then(
+            res => { if (timer !== null) clearTimeout(timer); return res; },
+            err => {
+                if (timer !== null) clearTimeout(timer);
+                if (timedOut && err && err.name === 'AbortError') err.reason = 'request_timeout';
+                throw err;
+            }
+        );
+    }
+
     async function checkAppVersion() {
         const owner = window.getBmDialogContext();
         try {
-            const res = await fetch('version.json?t=' + Date.now());
+            const res = await fetchWithTimeout('version.json?t=' + Date.now());
             if (!res.ok) return true;
             const config = await res.json();
             if (config && config.version && config.version !== CURRENT_VERSION) {
@@ -434,7 +453,7 @@
         }
         async function fetchRemote() {
             try {
-                var res = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+                var res = await fetchWithTimeout('version.json?t=' + Date.now(), { cache: 'no-store' });
                 if (!res.ok) return null;
                 var c = await res.json();
                 return (c && c.version) ? String(c.version) : null;
@@ -603,7 +622,7 @@
     window.sendAppLog = function(action, details) {
         if (!sessionToken) return;
         const payload = { token: sessionToken, action: "log", app: CURRENT_APP_NAME, details: `${action}: ${details}` };
-        fetch(MAIN_SSO_API_URL, {
+        fetchWithTimeout(MAIN_SSO_API_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
             body: JSON.stringify(payload)
@@ -672,8 +691,8 @@
                 <div class="w5-filter-surface bg-white p-3 sm:p-3.5 rounded-2xl border border-slate-200/80 shadow-sm space-y-2.5 min-w-0 w-full">
                     <div class="relative flex items-center">
                         <i class="fas fa-search absolute left-3.5 text-slate-400 text-sm pointer-events-none"></i>
-                        <input type="text" v-model="searchTransactionList" aria-label="ค้นหาสินค้าคลัง" placeholder="พิมพ์ชื่อสินค้า หรือ ค้นหา..." class="w-full bg-slate-50 border border-slate-300 focus:border-[#171c8f] focus:bg-white rounded-xl pl-9 pr-8 py-2.5 text-xs sm:text-sm outline-none transition focus:ring-2 focus:ring-indigo-100 font-medium">
-                        <button v-if="searchTransactionList" aria-label="ล้างคำค้นหา" @click="searchTransactionList = ''" class="absolute right-3 text-slate-400 hover:text-slate-600">
+                        <input type="text" :value="searchTransactionListDraft" @input="onCatalogSearchInput($event.target.value)" aria-label="ค้นหาสินค้าคลัง" placeholder="พิมพ์ชื่อสินค้า หรือ ค้นหา..." class="w-full bg-slate-50 border border-slate-300 focus:border-[#171c8f] focus:bg-white rounded-xl pl-9 pr-8 py-2.5 text-xs sm:text-sm outline-none transition focus:ring-2 focus:ring-indigo-100 font-medium">
+                        <button v-if="searchTransactionListDraft || searchTransactionList" aria-label="ล้างคำค้นหา" @click="clearCatalogSearch" class="absolute right-3 text-slate-400 hover:text-slate-600">
                             <i class="fas fa-times-circle"></i>
                         </button>
                     </div>
@@ -760,8 +779,8 @@
                         <label class="block text-xs font-bold text-slate-700 mb-1">เลือกสินค้า <span class="text-rose-500">*</span></label>
                         <div class="relative z-30">
                             <span class="absolute left-3.5 top-3 text-slate-400"><i class="fas fa-search"></i></span>
-                            <input type="text" v-model="searchTransaction" @focus="showDropdown = true" @input="handleSearchInput" placeholder="พิมพ์ชื่อเพื่อค้นหา..." class="w-full bg-slate-50 border border-slate-300 focus:bg-white focus:border-[#171c8f] p-2.5 pl-9 pr-9 rounded-xl text-sm outline-none transition focus:ring-2 focus:ring-indigo-100 font-medium">
-                            <button v-if="searchTransaction" @click="clearSelection" class="absolute right-3 top-2.5 text-slate-400 hover:text-rose-500 transition">
+                            <input type="text" :value="searchTransactionDraft" @focus="showDropdown = true" @input="onTransactionSearchInput($event.target.value)" placeholder="พิมพ์ชื่อเพื่อค้นหา..." class="w-full bg-slate-50 border border-slate-300 focus:bg-white focus:border-[#171c8f] p-2.5 pl-9 pr-9 rounded-xl text-sm outline-none transition focus:ring-2 focus:ring-indigo-100 font-medium">
+                            <button v-if="searchTransactionDraft || searchTransaction" @click="clearSelection" class="absolute right-3 top-2.5 text-slate-400 hover:text-rose-500 transition">
                                 <i class="fas fa-times-circle text-base"></i>
                             </button>
                         </div>
@@ -876,7 +895,7 @@
                 <label>ประเภท<select id="w5-report-type" v-model="dashboardFilters.type" @change="dashboardFilterChanged"><option value="">รับเข้า / เบิกออก / ปรับสต็อก</option><option value="in">รับเข้า</option><option value="out">เบิกออก</option><option value="adjust">ปรับสต็อก</option></select></label>
                 <label class="w5-filter-wide">สินค้า<select id="w5-report-product" v-model="dashboardFilters.productId" @change="dashboardFilterChanged"><option value="">สินค้าทั้งหมด</option><option v-for="item in dashboardOptions.products.filter(item => item.id !== null)" :key="item.id" :value="item.id">{{ item.name }} · #{{ item.id }}{{ item.active === false ? ' (เลิกใช้)' : '' }}</option></select></label>
                 <label>ผู้ทำรายการ<select id="w5-report-user" v-model="dashboardFilters.user" @change="dashboardFilterChanged"><option :value="null">ทุกคน</option><option v-for="user in dashboardOptions.users" :key="user" :value="user">{{ user || '(ไม่ระบุผู้ทำรายการ)' }}</option></select></label>
-                <label>ค้นข้อความ<input id="w5-report-query" type="search" maxlength="200" v-model="dashboardFilters.query" @input="dashboardFilterChanged" placeholder="ชื่อสินค้า ผู้ทำรายการ หรือรหัส GR"></label>
+                <label>ค้นข้อความ<input id="w5-report-query" type="search" maxlength="200" v-model="dashboardFilters.query" @input="onDashboardQueryInput" placeholder="ชื่อสินค้า ผู้ทำรายการ หรือรหัส GR"></label>
                 <div class="w5-filter-actions w5-filter-wide"><button id="w5-report-search" type="submit" class="w5-report-button primary" :disabled="dashboardLoading">ค้นข้อมูล</button><button type="button" @click="clearDashboardFilters" class="w5-report-button">ล้างฟิลเตอร์</button></div>
                 <p class="w5-report-note w5-filter-wide">วันที่อ้างอิงวันที่รายการเดิมในเขตเวลาไทย · ข้อมูลที่มี: {{ dashboardOptions.range.firstDate || '—' }} ถึง {{ dashboardOptions.range.lastDate || '—' }}</p>
             </form>
@@ -929,8 +948,8 @@
                 </div>
 
             </template>
-            <section v-if="dashboardView === 'stock' && dashboardInventory" class="w5-report-section"><h3>สต็อกปัจจุบัน</h3><p class="w5-report-note">ยอด ณ {{ formatThaiDateTime(dashboardInventory.asOf) }} · ไม่เปลี่ยนตามฟิลเตอร์ประวัติ</p><dl class="w5-report-metrics"><div><dt>สินค้าทั้งหมด</dt><dd>{{ dashboardInventory.summary.productCount }}</dd></div><div><dt>หมดสต็อก</dt><dd>{{ dashboardInventory.summary.zeroStockCount }}</dd></div><div><dt>ใกล้หมด (มากกว่า 0 และต่ำกว่า 20)</dt><dd>{{ dashboardInventory.summary.lowStockCount }}</dd></div></dl><p class="w5-report-note mt-4">ยอดแยกหน่วย: <span v-for="(unit,index) in dashboardInventory.summary.byUnit" :key="index">{{ index ? ' · ' : '' }}{{ formatDashboardNumber(unit.stock) }} {{ unit.unit || 'ไม่ระบุหน่วย' }} ({{ unit.productCount }} สินค้า)</span></p><div class="w5-stock-filters"><label>ค้นสต็อกปัจจุบัน<input id="w5-stock-query" type="search" v-model="dashboardStockQuery" placeholder="ชื่อสินค้า หรือรหัสสินค้า"></label><label>สถานะ<select id="w5-stock-status" v-model="dashboardStockStatus"><option value="all">ทั้งหมด</option><option value="out">หมดสต็อก</option><option value="low">ใกล้หมด</option><option value="good">พร้อมเบิก</option></select></label></div><table v-if="dashboardStockProducts.length" class="w5-report-table responsive"><thead><tr><th style="width:55%">สินค้า</th><th class="numeric">คงเหลือ</th><th>สถานะ</th><th>ประวัติ</th></tr></thead><tbody><tr v-for="item in dashboardStockProducts" :key="item.id"><td data-label="สินค้า"><div>{{ item.name }}<small>#{{ item.id }}</small></div></td><td data-label="คงเหลือ" class="numeric">{{ formatDashboardNumber(item.stock) }} {{ item.unit || 'ไม่ระบุหน่วย' }}</td><td data-label="สถานะ"><span class="w5-status" :class="catalogStockState(item).kind">{{ catalogStockState(item).text }}</span></td><td data-label="ประวัติ"><button type="button" @click="showDashboardProduct({productId:item.id})" class="w5-report-link">ดูประวัติ</button></td></tr></tbody></table><div v-else class="w5-report-state" role="status">ไม่พบสินค้าตามคำค้นหรือสถานะที่เลือก</div></section>
-            <div v-if="!dashboardInventory && dashboardView === 'stock' && !dashboardLoading && !dashboardError" class="w5-report-state">กด “อัปเดตข้อมูล” เพื่อโหลดสต็อกปัจจุบัน</div>
+            <section v-if="dashboardView === 'stock' && liveDashboardInventory" class="w5-report-section"><h3>สต็อกปัจจุบัน</h3><p class="w5-report-note">ยอด ณ {{ formatThaiDateTime(liveDashboardInventory.asOf) }} · ไม่เปลี่ยนตามฟิลเตอร์ประวัติ</p><dl class="w5-report-metrics"><div><dt>สินค้าทั้งหมด</dt><dd>{{ liveDashboardInventory.summary.productCount }}</dd></div><div><dt>หมดสต็อก</dt><dd>{{ liveDashboardInventory.summary.zeroStockCount }}</dd></div><div><dt>ใกล้หมด (มากกว่า 0 และต่ำกว่า 20)</dt><dd>{{ liveDashboardInventory.summary.lowStockCount }}</dd></div></dl><p class="w5-report-note mt-4">ยอดแยกหน่วย: <span v-for="(unit,index) in liveDashboardInventory.summary.byUnit" :key="index">{{ index ? ' · ' : '' }}{{ formatDashboardNumber(unit.stock) }} {{ unit.unit || 'ไม่ระบุหน่วย' }} ({{ unit.productCount }} สินค้า)</span></p><div class="w5-stock-filters"><label>ค้นสต็อกปัจจุบัน<input id="w5-stock-query" type="search" :value="dashboardStockQueryDraft" @input="onStockSearchInput($event.target.value)" placeholder="ชื่อสินค้า หรือรหัสสินค้า"></label><label>สถานะ<select id="w5-stock-status" v-model="dashboardStockStatus"><option value="all">ทั้งหมด</option><option value="out">หมดสต็อก</option><option value="low">ใกล้หมด</option><option value="good">พร้อมเบิก</option></select></label></div><table v-if="dashboardStockProducts.length" class="w5-report-table responsive"><thead><tr><th style="width:55%">สินค้า</th><th class="numeric">คงเหลือ</th><th>สถานะ</th><th>ประวัติ</th></tr></thead><tbody><tr v-for="item in dashboardStockProducts" :key="item.id"><td data-label="สินค้า"><div>{{ item.name }}<small>#{{ item.id }}</small></div></td><td data-label="คงเหลือ" class="numeric">{{ formatDashboardNumber(item.stock) }} {{ item.unit || 'ไม่ระบุหน่วย' }}</td><td data-label="สถานะ"><span class="w5-status" :class="catalogStockState(item).kind">{{ catalogStockState(item).text }}</span></td><td data-label="ประวัติ"><button type="button" @click="showDashboardProduct({productId:item.id})" class="w5-report-link">ดูประวัติ</button></td></tr></tbody></table><div v-else class="w5-report-state" role="status">ไม่พบสินค้าตามคำค้นหรือสถานะที่เลือก</div></section>
+            <div v-if="!liveDashboardInventory && dashboardView === 'stock' && !dashboardLoading && !dashboardError" class="w5-report-state">กด “อัปเดตข้อมูล” เพื่อโหลดสต็อกปัจจุบัน</div>
             <!-- History Section -->
             <div v-show="dashboardView === 'recent'" class="space-y-2.5 pt-2">
                 <div class="flex justify-between items-center">
@@ -1033,7 +1052,7 @@
                     <span class="text-xs font-bold text-slate-600">รายการสินค้าทั้งหมด ({{ products.length }})</span>
                     <div class="relative">
                         <i class="fas fa-search absolute left-3 top-2.5 text-slate-400 text-xs"></i>
-                        <input type="text" v-model="searchManage" placeholder="ค้นหาสินค้าที่ต้องการจัดการ..." class="w-full bg-white border border-slate-300 focus:border-[#171c8f] p-2 pl-8 rounded-xl text-xs outline-none transition font-medium shadow-sm">
+                        <input type="text" :value="searchManageDraft" @input="onManageSearchInput($event.target.value)" placeholder="ค้นหาสินค้าที่ต้องการจัดการ..." class="w-full bg-white border border-slate-300 focus:border-[#171c8f] p-2 pl-8 rounded-xl text-xs outline-none transition font-medium shadow-sm">
                     </div>
                 </div>
 
@@ -1322,6 +1341,8 @@
                 pickList: [],
                 form: { type: 'out', productId: '', qty: null, user: currentUser || '' },
                 newProductName: '', newProductUnit: 'ชิ้น', searchDashboard: '', searchTransaction: '', searchManage: '', searchTransactionList: '',
+                searchTransactionDraft: '', searchManageDraft: '', searchTransactionListDraft: '', dashboardStockQueryDraft: '',
+                searchDebounceTimers: {},
                 selectedCategory: 'all',
                 categoryList: [
                     { id: 'all', name: 'ทั้งหมด' },
@@ -1333,7 +1354,7 @@
                 ],
                 customTags: {},
                 showDropdown: false, showModal: false, showToast: false, toastMessage: '',
-                masterSearchResults: [], isSearchingMaster: false, showMasterDropdown: false, masterSearchDebounceTimer: null,
+                masterSearchResults: [], isSearchingMaster: false, showMasterDropdown: false, masterSearchDebounceTimer: null, masterSearchGeneration: 0, masterSearchAbortController: null,
                 isLoading: false, isSilentLoading: false, loadError: null, dataLoaded: false, isSubmitting: false, isOnline: WEB_APP_URL.trim() !== '',
                 
                 editModal: { show: false, id: null, oldName: '', newName: '', oldCategory: 'auto', newCategory: 'auto' },
@@ -1394,9 +1415,33 @@
             dashboardSelectedTrend() {
                 return this.dashboardTrends.find(row => row.date === this.dashboardTrendDate) || this.dashboardTrends.reduce((latest, row) => !latest || row.date > latest.date ? row : latest, null);
             },
+            liveDashboardInventory() {
+                if (this.products && this.products.length > 0) {
+                    const sorted = this.sortedProducts;
+                    let zeroStockCount = 0;
+                    let lowStockCount = 0;
+                    const byUnit = new Map();
+                    for (const p of sorted) {
+                        const stock = Number(p.stock) || 0;
+                        if (stock <= 0) zeroStockCount++;
+                        else if (stock < 20) lowStockCount++;
+                        const unit = p.unit || '';
+                        const entry = byUnit.get(unit) || { unit, stock: 0, productCount: 0 };
+                        entry.stock += stock;
+                        entry.productCount += 1;
+                        byUnit.set(unit, entry);
+                    }
+                    return {
+                        asOf: this.lastDataLoadedAt ? new Date(this.lastDataLoadedAt).toISOString() : (this.dashboardInventory?.asOf || new Date().toISOString()),
+                        summary: { productCount: sorted.length, zeroStockCount, lowStockCount, byUnit: [...byUnit.values()] },
+                        products: sorted
+                    };
+                }
+                return this.dashboardInventory;
+            },
             dashboardStockProducts() {
                 const query = this.dashboardStockQuery.trim().toLowerCase();
-                return (this.dashboardInventory?.products || []).filter(item =>
+                return (this.liveDashboardInventory?.products || []).filter(item =>
                     (!query || item.name.toLowerCase().includes(query) || String(item.id).includes(query)) &&
                     (this.dashboardStockStatus === 'all' || this.catalogStockState(item).kind === this.dashboardStockStatus)
                 );
@@ -1447,16 +1492,33 @@
             }
         },
         watch: {
-            searchTransactionList() { this.closeWithdrawStepper(false); },
+            searchTransactionList(val) { this.searchTransactionListDraft = val; this.closeWithdrawStepper(false); },
+            searchTransaction(val) { this.searchTransactionDraft = val; },
+            searchManage(val) { this.searchManageDraft = val; },
+            dashboardStockQuery(val) { this.dashboardStockQueryDraft = val; },
             selectedCategory() { this.closeWithdrawStepper(false); },
             txViewMode() { this.closeWithdrawStepper(false); },
+            dashboardView(newView) {
+                if (this.activeTab !== 'dashboard') return;
+                if (newView === 'recent' && (!this.dataLoaded || Date.now() - this.lastDataLoadedAt >= 30000)) {
+                    this.loadData(true);
+                } else if ((newView === 'overview' || newView === 'history') && !this.dashboardReport && !this.dashboardLoading && !this.dashboardError) {
+                    this.applyDashboardFilters();
+                }
+            },
             activeTab(newTab) {
                 this.closeWithdrawStepper(false);
+                this.clearSearchTimers();
                 this.searchDashboard = ''; this.searchTransaction = ''; this.searchManage = ''; this.searchTransactionList = '';
+                this.searchTransactionDraft = ''; this.searchManageDraft = ''; this.searchTransactionListDraft = '';
                 this.showDropdown = false; this.form.productId = ''; this.form.qty = null; this.form.type = 'out';
-                if(newTab === 'dashboard') {
-                    this.loadData(true);
-                    this.applyDashboardFilters();
+                if (newTab === 'dashboard') {
+                    if (!this.dataLoaded || this.dashboardView === 'recent') {
+                        this.loadData(true);
+                    }
+                    if ((this.dashboardView === 'overview' || this.dashboardView === 'history') && !this.dashboardReport && !this.dashboardLoading) {
+                        this.applyDashboardFilters();
+                    }
                 }
             }
         },
@@ -1501,10 +1563,52 @@
             if (this.sessionStorageHandler) window.removeEventListener('storage', this.sessionStorageHandler);
             if(this.refreshInterval) clearInterval(this.refreshInterval);
             if(this.visibilityHandler) document.removeEventListener('visibilitychange', this.visibilityHandler);
+            this.clearSearchTimers();
+            this.masterSearchGeneration++;
+            if (this.masterSearchAbortController) { try { this.masterSearchAbortController.abort(); } catch (_) {} this.masterSearchAbortController = null; }
             this.dataRevision++;
             this.dashboardGeneration++; this.dashboardExportGeneration++;
         },
         methods: {
+            scheduleDebouncedSearch(key, fn, delay = 180) {
+                if (this.searchDebounceTimers[key]) clearTimeout(this.searchDebounceTimers[key]);
+                this.searchDebounceTimers[key] = setTimeout(() => {
+                    delete this.searchDebounceTimers[key];
+                    fn();
+                }, delay);
+            },
+            clearSearchTimers() {
+                if (this.masterSearchDebounceTimer) { clearTimeout(this.masterSearchDebounceTimer); this.masterSearchDebounceTimer = null; }
+                if (this.searchDebounceTimers) {
+                    Object.values(this.searchDebounceTimers).forEach(t => clearTimeout(t));
+                    this.searchDebounceTimers = {};
+                }
+            },
+            onCatalogSearchInput(val) {
+                this.searchTransactionListDraft = val;
+                this.scheduleDebouncedSearch('catalog', () => { this.searchTransactionList = val; }, 180);
+            },
+            clearCatalogSearch() {
+                if (this.searchDebounceTimers.catalog) { clearTimeout(this.searchDebounceTimers.catalog); delete this.searchDebounceTimers.catalog; }
+                this.searchTransactionListDraft = '';
+                this.searchTransactionList = '';
+            },
+            onTransactionSearchInput(val) {
+                this.searchTransactionDraft = val;
+                this.handleSearchInput();
+                this.scheduleDebouncedSearch('transaction', () => { this.searchTransaction = val; }, 180);
+            },
+            onManageSearchInput(val) {
+                this.searchManageDraft = val;
+                this.scheduleDebouncedSearch('manage', () => { this.searchManage = val; }, 180);
+            },
+            onStockSearchInput(val) {
+                this.dashboardStockQueryDraft = val;
+                this.scheduleDebouncedSearch('stock', () => { this.dashboardStockQuery = val; }, 180);
+            },
+            onDashboardQueryInput() {
+                this.scheduleDebouncedSearch('reportQuery', () => { this.dashboardFilterChanged(); }, 180);
+            },
             formatDashboardNumber(value) { return value === null || value === undefined ? '—' : Number(value).toLocaleString('th-TH', { maximumFractionDigits: 4 }); },
             formatDashboardSigned(value) { return (Number(value) > 0 ? '+' : '') + this.formatDashboardNumber(value); },
             dashboardTypeLabel(type) { return { in: 'รับเข้า', out: 'เบิกออก', adjust: 'ปรับสต็อก' }[type] || type; },
@@ -1521,6 +1625,7 @@
                 this.dashboardFilterChanged();
             },
             clearDashboardFilters() {
+                if (this.searchDebounceTimers.reportQuery) { clearTimeout(this.searchDebounceTimers.reportQuery); delete this.searchDebounceTimers.reportQuery; }
                 this.dashboardFilters = { preset: '30d', ...w5DashboardDates('30d'), productId: '', type: '', user: null, query: '' };
                 this.dashboardFilterChanged();
                 return this.applyDashboardFilters();
@@ -1537,6 +1642,7 @@
                 return { startDate: draft.startDate || null, endDate: draft.endDate || null, productId: draft.productId === '' ? null : Number(draft.productId), type: draft.type || null, user: draft.user ?? null, query: draft.query.trim() };
             },
             async applyDashboardFilters() {
+                if (this.searchDebounceTimers.reportQuery) { clearTimeout(this.searchDebounceTimers.reportQuery); delete this.searchDebounceTimers.reportQuery; }
                 this.dashboardFilterChanged();
                 const filters = this.getDashboardFilters();
                 if (!filters) return;
@@ -1561,7 +1667,7 @@
                 if (!this.isAuthorized || !owner || !token || !isCurrentW5Session(owner, token)) throw new Error('stale_session');
                 if (this.dataMutationPending) throw new Error('pending_mutation');
                 if (window.isPreviewEnv) throw new Error('preview_report_unavailable');
-                const response = await fetch(WEB_APP_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` }, body: JSON.stringify({ action: 'getDashboard', token, filters }) });
+                const response = await fetchWithTimeout(WEB_APP_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` }, body: JSON.stringify({ action: 'getDashboard', token, filters }) });
                 const data = await response.json();
                 if (!isCurrentW5Session(owner, token)) throw new Error('stale_session');
                 if (response.status === 401 || response.status === 403) { this.invalidateSession(); throw new Error('stale_session'); }
@@ -1633,6 +1739,10 @@
                 this.isAuthorized = false;
                 this.authMessage = 'บัญชีหรือสิทธิ์เปลี่ยนแล้ว กรุณาเข้าใช้งานจาก BUYMORETH และตรวจสอบผลรายการก่อนส่งซ้ำ';
                 this.dataRevision++;
+                this.clearSearchTimers();
+                this.masterSearchGeneration++;
+                if (this.masterSearchAbortController) { try { this.masterSearchAbortController.abort(); } catch (_) {} this.masterSearchAbortController = null; }
+                this.isSearchingMaster = false;
                 this.dashboardFilterChanged();
                 this.dashboardInventory = null;
                 this.dashboardOptions = { products: [], users: [], range: { firstDate: null, lastDate: null } };
@@ -1798,8 +1908,14 @@
             },
 
             handleSearchInput() { this.showDropdown = true; this.form.productId = ''; },
-            selectTransactionProduct(product) { this.form.productId = product.id; this.searchTransaction = product.name; this.showDropdown = false; },
-            clearSelection() { this.form.productId = ''; this.searchTransaction = ''; this.showDropdown = true; },
+            selectTransactionProduct(product) {
+                if (this.searchDebounceTimers.transaction) { clearTimeout(this.searchDebounceTimers.transaction); delete this.searchDebounceTimers.transaction; }
+                this.form.productId = product.id; this.searchTransactionDraft = product.name; this.searchTransaction = product.name; this.showDropdown = false;
+            },
+            clearSelection() {
+                if (this.searchDebounceTimers.transaction) { clearTimeout(this.searchDebounceTimers.transaction); delete this.searchDebounceTimers.transaction; }
+                this.form.productId = ''; this.searchTransactionDraft = ''; this.searchTransaction = ''; this.showDropdown = true;
+            },
             quickWithdraw(product) { this.openWithdrawStepper(product); },
 
             catalogStockState(product) {
@@ -1921,8 +2037,7 @@
                 }
                 try {
                     if (window.isPreviewEnv) throw new Error('local_preview');
-                    const tokenParam = token ? `&token=${encodeURIComponent(token)}` : '';
-                    const response = await fetch(`${WEB_APP_URL}?action=getData${tokenParam}`, {
+                    const response = await fetchWithTimeout(`${WEB_APP_URL}?action=getData`, {
                         headers: token ? { 'Authorization': `Bearer ${token}` } : {}
                     });
                     const data = await response.json();
@@ -2000,7 +2115,7 @@
                 this.dashboardFilterChanged(); this.dashboardInventory = null;
                 try {
                     const bodyPayload = { ...payload, token };
-                    const response = await fetch(WEB_APP_URL, {
+                    const response = await fetchWithTimeout(WEB_APP_URL, {
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',
@@ -2093,10 +2208,8 @@
                     this.history.push({ date: uiDate, time: uiTime, type: this.form.type, productName: product.name, qty: qty, user: this.form.user.trim() });
                     removeCache('AKRA_WMS_DATA');
                     if (window.sendAppLog) window.sendAppLog(`ทำรายการ${this.form.type === 'in' ? 'รับเข้า' : 'เบิกออก'} W5`, `${product.name} จำนวน ${qty} ${product.unit || 'ชิ้น'}`);
-                    this.form.productId = ''; this.form.qty = null; this.searchTransaction = ''; this.showModal = false;
+                    this.form.productId = ''; this.form.qty = null; this.searchTransactionDraft = ''; this.searchTransaction = ''; this.showModal = false;
                     this.triggerToast('บันทึกรายการสำเร็จแล้ว');
-                    this.activeTab = 'dashboard';
-                    window.scrollTo(0, 0);
                 }
                 this.isSubmitting = false;
             },
@@ -2124,7 +2237,7 @@
                     removeCache('AKRA_WMS_DATA');
                     if (window.sendAppLog) window.sendAppLog('สร้างใบจัด W5', `รอเบิก ${product.name} จำนวน ${newItem.qty} ${product.unit || 'ชิ้น'}`);
                     this.triggerToast('เพิ่มลงใบจัดเรียบร้อยแล้ว');
-                    this.form.productId = ''; this.form.qty = null; this.searchTransaction = ''; this.activeTab = 'picklist';
+                    this.form.productId = ''; this.form.qty = null; this.searchTransactionDraft = ''; this.searchTransaction = ''; this.activeTab = 'picklist';
                 }
                 this.isSubmitting = false;
             },
@@ -2209,6 +2322,9 @@
                 if (this.masterSearchDebounceTimer) clearTimeout(this.masterSearchDebounceTimer);
                 const q = this.newProductName.trim();
                 if (q.length < 1) {
+                    this.masterSearchGeneration++;
+                    if (this.masterSearchAbortController) { try { this.masterSearchAbortController.abort(); } catch (_) {} this.masterSearchAbortController = null; }
+                    this.isSearchingMaster = false;
                     this.masterSearchResults = [];
                     this.showMasterDropdown = false;
                     return;
@@ -2221,22 +2337,28 @@
                 if (!this.isAuthorized || !appUser) return;
                 const owner = appUser, token = getW5Token();
                 if (!token) return;
+                const generation = ++this.masterSearchGeneration;
+                if (this.masterSearchAbortController) { try { this.masterSearchAbortController.abort(); } catch (_) {} }
+                const controller = typeof AbortController === 'function' ? new AbortController() : null;
+                this.masterSearchAbortController = controller;
                 this.isSearchingMaster = true;
                 try {
-                    const tokenParam = `&token=${encodeURIComponent(token)}`;
-                    const response = await fetch(`${WEB_APP_URL}?action=searchMasterProducts&q=${encodeURIComponent(q)}${tokenParam}`, {
+                    const response = await fetchWithTimeout(`${WEB_APP_URL}?action=searchMasterProducts&q=${encodeURIComponent(q)}`, {
                         headers: { 'Authorization': `Bearer ${token}` }
-                    });
+                    }, 25000, controller);
                     const data = await response.json();
-                    if (!isCurrentW5Session(owner, token)) return;
-                    if (data.success && Array.isArray(data.products)) {
+                    if (generation !== this.masterSearchGeneration || !isCurrentW5Session(owner, token)) return;
+                    if (response.ok && data.success && Array.isArray(data.products)) {
                         this.masterSearchResults = data.products;
                         this.showMasterDropdown = this.masterSearchResults.length > 0;
                     }
                 } catch (e) {
-                    console.warn('Master search error:', e);
+                    if (e && e.name !== 'AbortError') console.warn('Master search error:', e);
                 } finally {
-                    this.isSearchingMaster = false;
+                    if (generation === this.masterSearchGeneration) {
+                        this.isSearchingMaster = false;
+                        if (this.masterSearchAbortController === controller) this.masterSearchAbortController = null;
+                    }
                 }
             },
             selectMasterProduct(item) {
