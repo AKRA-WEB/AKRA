@@ -30,7 +30,7 @@ const tick=()=>new Promise(setImmediate);
 const response=(body,status=200)=>({ok:status>=200&&status<300,status,json:async()=>body});
 test('14.04 entry, version file and every local script cache stamp agree',()=>{
   const version=JSON.parse(fs.readFileSync(path.join(__dirname,'../version.json'),'utf8')).version;
-  assert.equal(version,'20261014.04');assert.equal(html.match(/CURRENT_VERSION\s*=\s*"([^"]+)"/)[1],version);
+  assert.equal(version,'20261217.01');assert.equal(html.match(/CURRENT_VERSION\s*=\s*"([^"]+)"/)[1],version);
   const local=[...html.matchAll(/<script\b[^>]*\bsrc="([^\"]+)"/g)].map(m=>m[1]).filter(src=>!/^https?:/.test(src));
   assert.equal(local.length,5);for(const src of local)assert.equal(new URL(src,'https://fixture.invalid/AKRA/').searchParams.get('v'),version,src);
 });

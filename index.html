@@ -2,11 +2,11 @@
 <!DOCTYPE html>
 <html lang="th">
 <head>
-    <script src="js/bm-icon-data.js?v=20261014.04"></script>
-    <script src="js/bm-icons.js?v=20261014.04"></script>
-    <script src="js/bm-dialog.js?v=20261014.04"></script>
-    <script src="js/bm-date-display.js?v=20261014.04"></script>
-    <script src="js/akra-shell-bridge.js?v=20261014.04"></script>
+    <script src="js/bm-icon-data.js?v=20261217.01"></script>
+    <script src="js/bm-icons.js?v=20261217.01"></script>
+    <script src="js/bm-dialog.js?v=20261217.01"></script>
+    <script src="js/bm-date-display.js?v=20261217.01"></script>
+    <script src="js/akra-shell-bridge.js?v=20261217.01"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>BUYMORETH | เบิกย้ายสินค้า (AKRA)</title>
@@ -14,7 +14,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Thai:wght@400;500;600;700;800&display=swap">
-    <link rel="stylesheet" href="tailwind.css?v=20261014.04">
+    <link rel="stylesheet" href="tailwind.css?v=20261217.01">
     <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
     <style>
         
@@ -347,7 +347,7 @@
 <!-- ================= SYSTEM AUTH & LOG SCRIPT ================= -->
 <script>
     var CURRENT_APP_NAME = "AKRA W5"; 
-    var CURRENT_VERSION = "20261014.04";
+    var CURRENT_VERSION = "20261217.01";
     function fetchWithTimeout(url, options = {}, timeoutMs = 25000, externalController = null) {
         const controller = externalController || (typeof AbortController === 'function' ? new AbortController() : null);
         let timedOut = false;
@@ -854,7 +854,7 @@
 
                     <div class="text-[11px] text-slate-500 flex flex-wrap gap-x-3 gap-y-1">
                         <span><i class="fas fa-user-edit mr-1 text-slate-400"></i>ผู้สั่ง: <strong>{{ item.requestedBy }}</strong></span>
-                        <span><i class="far fa-clock mr-1 text-slate-400"></i>{{ item.timeStr }}</span>
+                        <span><i class="far fa-clock mr-1 text-slate-400"></i>{{ formatDisplayDateTime(item.timeStr) }}</span>
                     </div>
 
                     <div class="flex justify-end gap-2 pt-1 border-t border-slate-100">
@@ -895,11 +895,11 @@
                 <small id="w5-date-hint" class="text-xs text-slate-600">วันที่แสดงเป็น พ.ศ. · เลือกวันตามปฏิทินของอุปกรณ์</small>
                 <label>ถึงวันที่<input id="w5-report-end" aria-describedby="w5-date-hint" type="date" v-model="dashboardFilters.endDate" :disabled="dashboardFilters.preset !== 'custom'" @input="dashboardFilterChanged"></label>
                 <label>ประเภท<select id="w5-report-type" v-model="dashboardFilters.type" @change="dashboardFilterChanged"><option value="">รับเข้า / เบิกออก / ปรับสต็อก</option><option value="in">รับเข้า</option><option value="out">เบิกออก</option><option value="adjust">ปรับสต็อก</option></select></label>
-                <label class="w5-filter-wide">สินค้า<select id="w5-report-product" v-model="dashboardFilters.productId" @change="dashboardFilterChanged"><option value="">สินค้าทั้งหมด</option><option v-for="item in dashboardOptions.products.filter(item => item.id !== null)" :key="item.id" :value="item.id">{{ item.name }} · #{{ item.id }}{{ item.active === false ? ' (เลิกใช้)' : '' }}</option></select></label>
+                <div class="w5-filter-wide flex flex-col gap-1.5"><label for="w5-report-product">สินค้า</label><input id="w5-report-product-filter" type="search" aria-label="กรองรายการสินค้าในตัวเลือก" v-model="dashboardProductFilter" placeholder="กรองชื่อหรือรหัสสินค้า..."><select id="w5-report-product" v-model="dashboardFilters.productId" @change="dashboardFilterChanged"><option value="">สินค้าทั้งหมด</option><option v-for="item in filteredDashboardProductOptions" :key="item.id" :value="item.id">{{ item.name }} · #{{ item.id }}{{ item.active === false ? ' (เลิกใช้)' : '' }}</option></select></div>
                 <label>ผู้ทำรายการ<select id="w5-report-user" v-model="dashboardFilters.user" @change="dashboardFilterChanged"><option :value="null">ทุกคน</option><option v-for="user in dashboardOptions.users" :key="user" :value="user">{{ user || '(ไม่ระบุผู้ทำรายการ)' }}</option></select></label>
                 <label>ค้นข้อความ<input id="w5-report-query" type="search" maxlength="200" v-model="dashboardFilters.query" @input="onDashboardQueryInput" placeholder="ชื่อสินค้า ผู้ทำรายการ หรือรหัส GR"></label>
                 <div class="w5-filter-actions w5-filter-wide"><button id="w5-report-search" type="submit" class="w5-report-button primary" :disabled="dashboardLoading">ค้นข้อมูล</button><button type="button" @click="clearDashboardFilters" class="w5-report-button">ล้างฟิลเตอร์</button></div>
-                <p class="w5-report-note w5-filter-wide">วันที่อ้างอิงวันที่รายการเดิมในเขตเวลาไทย · ข้อมูลที่มี: {{ dashboardOptions.range.firstDate || '—' }} ถึง {{ dashboardOptions.range.lastDate || '—' }}</p>
+                <p class="w5-report-note w5-filter-wide">วันที่อ้างอิงวันที่รายการเดิมในเขตเวลาไทย · ข้อมูลที่มี: {{ dashboardOptions.range.firstDate ? formatDisplayDate(dashboardOptions.range.firstDate) : '—' }} ถึง {{ dashboardOptions.range.lastDate ? formatDisplayDate(dashboardOptions.range.lastDate) : '—' }}</p>
             </form>
             <div v-if="dashboardValidation" role="alert" class="w5-report-state error">{{ dashboardValidation }}</div>
             <div v-if="dashboardLoading" role="status" aria-live="polite" class="w5-report-state"><p>กำลังค้นข้อมูล W5...</p><div class="w5-report-skeleton"></div><div class="w5-report-skeleton"></div></div>
@@ -1124,12 +1124,12 @@
 
     <!-- Pick Modal (หยิบสินค้าจริง) -->
     <transition name="fade">
-        <div v-if="pickModal.show" class="w5-dialog-overlay fixed inset-0 flex items-center justify-center p-4 z-[55]">
+        <div v-if="pickModal.show" role="dialog" aria-modal="true" aria-labelledby="w5-pick-modal-title" tabindex="-1" @keydown.esc="closeActiveModal" class="w5-dialog-overlay fixed inset-0 flex items-center justify-center p-4 z-[55]">
             <div class="bg-white rounded-2xl p-5 w-full max-w-xs shadow-2xl space-y-3.5 text-center">
                 <div class="w-12 h-12 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center mx-auto text-xl">
                     <i class="fas fa-box-open"></i>
                 </div>
-                <h3 class="text-base font-extrabold text-slate-900">ยืนยันการหยิบสินค้า</h3>
+                <h3 id="w5-pick-modal-title" class="text-base font-extrabold text-slate-900">ยืนยันการหยิบสินค้า</h3>
                 <p class="text-xs text-slate-500 font-medium line-clamp-2 px-2">{{ pickModal.item ? pickModal.item.productName : '' }}</p>
 
                 <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 text-left space-y-2">
@@ -1156,11 +1156,11 @@
 
     <!-- Adjust Stock Modal (Admin) -->
     <transition name="fade">
-        <div v-if="adjustModal.show" class="w5-dialog-overlay fixed inset-0 flex items-center justify-center p-4 z-[55]">
+        <div v-if="adjustModal.show" role="dialog" aria-modal="true" aria-labelledby="w5-adjust-modal-title" tabindex="-1" @keydown.esc="closeActiveModal" class="w5-dialog-overlay fixed inset-0 flex items-center justify-center p-4 z-[55]">
             <div class="bg-white rounded-2xl p-5 w-full max-w-xs shadow-2xl space-y-4">
                 <div class="flex items-center gap-2 border-b border-slate-100 pb-2">
                     <i class="fas fa-calculator text-purple-600 text-lg"></i>
-                    <h3 class="text-sm font-extrabold text-slate-900">ปรับปรุงยอดสต็อกจริง</h3>
+                    <h3 id="w5-adjust-modal-title" class="text-sm font-extrabold text-slate-900">ปรับปรุงยอดสต็อกจริง</h3>
                 </div>
                 <div>
                     <span class="text-[11px] font-semibold text-slate-500">ชื่อสินค้า</span>
@@ -1189,11 +1189,11 @@
 
     <!-- Edit Product & Tag Modal -->
     <transition name="fade">
-        <div v-if="editModal.show" class="w5-dialog-overlay fixed inset-0 flex items-center justify-center p-4 z-[55]">
+        <div v-if="editModal.show" role="dialog" aria-modal="true" aria-labelledby="w5-edit-modal-title" tabindex="-1" @keydown.esc="closeActiveModal" class="w5-dialog-overlay fixed inset-0 flex items-center justify-center p-4 z-[55]">
             <div class="bg-white rounded-2xl p-5 w-full max-w-xs shadow-2xl space-y-3.5">
                 <div class="flex items-center gap-2 border-b border-slate-100 pb-2">
                     <i class="fas fa-tags text-[#171c8f] text-lg"></i>
-                    <h3 class="text-sm font-extrabold text-slate-900">แก้ไขข้อมูล & แท็กสินค้า</h3>
+                    <h3 id="w5-edit-modal-title" class="text-sm font-extrabold text-slate-900">แก้ไขข้อมูล & แท็กสินค้า</h3>
                 </div>
                 <div>
                     <span class="text-[11px] font-semibold text-slate-500">ชื่อเดิม</span>
@@ -1227,12 +1227,12 @@
 
     <!-- Transaction Confirmation Modal -->
     <transition name="fade">
-        <div v-if="showModal" class="w5-dialog-overlay fixed inset-0 flex items-center justify-center p-4 z-[55]">
+        <div v-if="showModal" role="dialog" aria-modal="true" aria-labelledby="w5-tx-modal-title" tabindex="-1" @keydown.esc="closeActiveModal" class="w5-dialog-overlay fixed inset-0 flex items-center justify-center p-4 z-[55]">
             <div class="bg-white rounded-3xl p-6 w-full max-w-xs shadow-2xl text-center space-y-4">
                 <div :class="form.type === 'in' ? 'bg-emerald-100 text-emerald-600' : 'bg-rose-100 text-rose-600'" class="w-14 h-14 rounded-full flex items-center justify-center mx-auto text-2xl shadow-inner">
                     <i :class="form.type === 'in' ? 'fas fa-arrow-down' : 'fas fa-arrow-up'"></i>
                 </div>
-                <h3 class="text-base font-extrabold text-slate-900">ยืนยันทำรายการทันที</h3>
+                <h3 id="w5-tx-modal-title" class="text-base font-extrabold text-slate-900">ยืนยันทำรายการทันที</h3>
                 
                 <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 text-left space-y-2 text-xs">
                     <div class="flex justify-between items-center pb-2 border-b border-slate-200">
@@ -1340,8 +1340,8 @@
                 dashboardOptions: { products: [], users: [], range: { firstDate: null, lastDate: null } },
                 dashboardReport: null, dashboardInventory: null, dashboardApplied: null, dashboardLoading: false, dashboardError: '', dashboardValidation: '', dashboardGeneration: 0,
                 dashboardExporting: false, dashboardExportProgress: 0, dashboardExportError: '', dashboardExportGeneration: 0,
-                dashboardStockQuery: '', dashboardStockStatus: 'all',
-                dashboardTrendDate: '',
+                dashboardStockQuery: '', dashboardStockStatus: 'all', dashboardProductFilter: '',
+                dashboardTrendDate: '', escapeKeyHandler: null,
                 pickList: [],
                 form: { type: 'out', productId: '', qty: null, user: currentUser || '' },
                 newProductName: '', newProductUnit: 'ชิ้น', searchDashboard: '', searchTransaction: '', searchManage: '', searchTransactionList: '',
@@ -1418,6 +1418,12 @@
             },
             dashboardSelectedTrend() {
                 return this.dashboardTrends.find(row => row.date === this.dashboardTrendDate) || this.dashboardTrends.reduce((latest, row) => !latest || row.date > latest.date ? row : latest, null);
+            },
+            filteredDashboardProductOptions() {
+                const items = (this.dashboardOptions?.products || []).filter(item => item.id !== null);
+                const q = (this.dashboardProductFilter || '').trim().toLowerCase();
+                if (!q) return items;
+                return items.filter(item => item.id === this.dashboardFilters.productId || (item.name || '').toLowerCase().includes(q) || String(item.id).includes(q));
             },
             liveDashboardInventory() {
                 if (this.products && this.products.length > 0) {
@@ -1570,11 +1576,14 @@
             this.refreshInterval = setInterval(() => this.refreshVisibleData(), 30000);
             this.visibilityHandler = () => this.refreshVisibleData();
             document.addEventListener('visibilitychange', this.visibilityHandler);
+            this.escapeKeyHandler = event => { if (event && event.key === 'Escape') this.closeActiveModal(); };
+            document.addEventListener('keydown', this.escapeKeyHandler);
         },
         unmounted() {
             if (this.sessionStorageHandler) window.removeEventListener('storage', this.sessionStorageHandler);
             if(this.refreshInterval) clearInterval(this.refreshInterval);
             if(this.visibilityHandler) document.removeEventListener('visibilitychange', this.visibilityHandler);
+            if (this.escapeKeyHandler) document.removeEventListener('keydown', this.escapeKeyHandler);
             this.clearSearchTimers();
             this.masterSearchGeneration++;
             if (this.masterSearchAbortController) { try { this.masterSearchAbortController.abort(); } catch (_) {} this.masterSearchAbortController = null; }
@@ -1638,6 +1647,7 @@
             },
             clearDashboardFilters() {
                 if (this.searchDebounceTimers.reportQuery) { clearTimeout(this.searchDebounceTimers.reportQuery); delete this.searchDebounceTimers.reportQuery; }
+                this.dashboardProductFilter = '';
                 this.dashboardFilters = { preset: '30d', ...w5DashboardDates('30d'), productId: '', type: '', user: null, query: '' };
                 this.dashboardFilterChanged();
                 return this.applyDashboardFilters();
@@ -1902,7 +1912,41 @@
             formatThaiDisplayDate(val) { return window.BMDateDisplay.date(val); },
             formatThaiPeriodDate(val) { return String(val).length === 7 ? window.BMDateDisplay.date(val + '-01').replace(/^\d+\s+/, '') : window.BMDateDisplay.date(val); },
             formatThaiDateTime(val) { return window.BMDateDisplay.dateTime(val); },
-            formatDisplayDate(val) { if (!val) return ''; if (String(val).includes('/')) return val; try { const d = new Date(val); return isNaN(d.getTime()) ? val : d.toLocaleDateString('en-GB', { timeZone: 'Asia/Bangkok', day: '2-digit', month: '2-digit', year: '2-digit' }); } catch (e) { return val; } },
+            closeActiveModal() {
+                if (this.isSubmitting) return false;
+                if (this.showModal) { this.showModal = false; return true; }
+                if (this.editModal.show) { this.editModal.show = false; return true; }
+                if (this.adjustModal.show) { this.adjustModal.show = false; return true; }
+                if (this.pickModal.show) { this.pickModal.show = false; return true; }
+                if (this.stepperModal.show) { this.closeWithdrawStepper(); return true; }
+                return false;
+            },
+            formatDisplayDateTime(val) {
+                if (!val) return '';
+                const str = String(val).trim();
+                if (/^\d{2}\/\d{2}\/\d{2}(?:\s|$)/.test(str)) return str;
+                const d = new Date(str);
+                if (isNaN(d.getTime())) return str;
+                return d.toLocaleDateString('en-GB', { timeZone: 'Asia/Bangkok', day: '2-digit', month: '2-digit', year: '2-digit' })
+                    + ' ' + d.toLocaleTimeString('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', hour12: false });
+            },
+            formatDisplayDate(val) {
+                if (!val) return '';
+                const str = String(val).trim();
+                if (str.includes('/')) {
+                    const m = str.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+                    if (m) {
+                        const y = parseInt(m[3], 10);
+                        const ce = y > 2400 ? y - 543 : y;
+                        return `${m[1]}/${m[2]}/${String(ce).slice(-2)}`;
+                    }
+                    return str;
+                }
+                try {
+                    const d = new Date(str);
+                    return isNaN(d.getTime()) ? val : d.toLocaleDateString('en-GB', { timeZone: 'Asia/Bangkok', day: '2-digit', month: '2-digit', year: '2-digit' });
+                } catch (e) { return val; }
+            },
             formatDisplayTime(val) { if (!val) return ''; if (String(val).includes(':') && String(val).length <= 8) return val; try { const d = new Date(val); return isNaN(d.getTime()) ? val : d.toLocaleTimeString('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); } catch (e) { return val; } },
             formatDate(dateString) { if (!dateString) return ''; try { const date = new Date(dateString); return isNaN(date.getTime()) ? dateString : date.toLocaleString('en-GB', { timeZone: 'Asia/Bangkok', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).replace(', ', ' - '); } catch (e) { return dateString; } },
             
