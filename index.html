@@ -11,10 +11,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>BUYMORETH | เบิกย้ายสินค้า (AKRA)</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171c8f'/%3E%3Cpath d='M7 15 16 9l9 6v10H7z' fill='none' stroke='white' stroke-width='2'/%3E%3Cpath d='M6 15h20M13 25v-6h6v6' stroke='%23e35205' stroke-width='2'/%3E%3C/svg%3E">
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Thai:wght@400;500;600;700;800&display=swap">
+    <link rel="stylesheet" href="tailwind.css?v=20261014.04">
+    <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Thai:wght@400;500;600;700;800&display=swap');
         
         :root {
             --ci-blue: #171c8f;
@@ -1278,6 +1280,8 @@
     const { createApp } = Vue;
     const WEB_APP_URL = "https://hgxrrskztbpejirrdpbq.supabase.co/functions/v1/akra-api";
     const AKRA_CACHE_TTL = 5 * 60 * 1000;
+    const TH_COLLATOR = typeof Intl !== 'undefined' && typeof Intl.Collator === 'function' ? new Intl.Collator('th') : null;
+    const compareThaiNames = (a, b) => TH_COLLATOR ? TH_COLLATOR.compare(a || '', b || '') : String(a || '').localeCompare(String(b || ''), 'th');
     function w5DashboardDates(preset, now = Date.now()) {
         const day = new Date(now + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
         const today = new Date(day + 'T00:00:00Z');
@@ -1448,7 +1452,7 @@
             },
             reversedHistory() { return [...this.history].reverse(); },
             totalItemsInStock() { return this.products.reduce((sum, p) => sum + p.stock, 0); },
-            sortedProducts() { return [...this.products].sort((a, b) => b.stock - a.stock || a.name.localeCompare(b.name, 'th')); },
+            sortedProducts() { return [...this.products].sort((a, b) => b.stock - a.stock); },
             filteredCatalogProducts() {
                 let list = this.sortedProducts;
                 if (this.selectedCategory !== 'all') {
@@ -1461,11 +1465,19 @@
                 return list;
             },
             groupedCatalogProducts() {
-                return this.categoryList.filter(category => category.id !== 'all').map(category => ({
-                    id: category.id,
-                    name: category.name,
-                    products: this.filteredCatalogProducts.filter(product => this.getProductCategory(product) === category.id)
-                })).filter(group => group.products.length > 0);
+                const buckets = new Map();
+                for (const category of this.categoryList) {
+                    if (category.id !== 'all') buckets.set(category.id, { id: category.id, name: category.name, products: [] });
+                }
+                for (const product of this.filteredCatalogProducts) {
+                    const bucket = buckets.get(this.getProductCategory(product));
+                    if (bucket) bucket.products.push(product);
+                }
+                const groups = [];
+                for (const group of buckets.values()) {
+                    if (group.products.length > 0) groups.push(group);
+                }
+                return groups;
             },
             filteredTransactionProducts() {
                 if (!this.searchTransaction) return this.products;
@@ -2028,7 +2040,7 @@
                 if (!silent) this.loadError = null;
                 const cached = getCache('AKRA_WMS_DATA', AKRA_CACHE_TTL);
                 if (cached && !silent) {
-                    if (cached.products) this.products = cached.products.sort((a,b) => a.name.localeCompare(b.name, 'th'));
+                    if (cached.products) this.products = [...cached.products].sort((a, b) => compareThaiNames(a.name, b.name));
                     if (cached.history) this.history = cached.history;
                     if (cached.pickList) this.pickList = cached.pickList;
                     this.dataLoaded = true;
@@ -2048,7 +2060,7 @@
                     this.dataLoaded = true;
                     this.loadError = null;
                     if (data.products) {
-                        this.products = data.products.sort((a,b) => a.name.localeCompare(b.name, 'th'));
+                        this.products = [...data.products].sort((a, b) => compareThaiNames(a.name, b.name));
                         setCache('AKRA_WMS_DATA', data);
                     }
                     if (data.history) this.history = data.history;

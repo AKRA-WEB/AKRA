@@ -39,13 +39,31 @@
     function start() {
         const style = document.createElement('style');
         style.textContent = 'i[data-bm-icon]{display:inline-flex;align-items:center;justify-content:center;font-style:normal;line-height:1;vertical-align:-.125em}i[data-bm-icon] svg{flex:none}i[data-bm-icon].fa-fw{width:1.25em}i[data-bm-icon].fa-spin svg{animation:bm-icon-spin 1s linear infinite}@keyframes bm-icon-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){i[data-bm-icon].fa-spin svg{animation:none}}';
-        document.head.appendChild(style); render();
+        document.head.appendChild(style);
+        const root = document.getElementById?.('app') || document.body;
+        render(root);
         new MutationObserver(records => {
+            const seen = new Set();
             for (const record of records) {
-                if (record.type === 'attributes') render(record.target);
-                else { render(record.target); for (const node of record.addedNodes) if (node.nodeType === 1) render(node); }
+                if (record.type === 'attributes') {
+                    if (record.target?.matches?.('i[class]') && !seen.has(record.target)) {
+                        seen.add(record.target);
+                        render(record.target);
+                    }
+                } else {
+                    if (record.target?.matches?.('i[class]') && !seen.has(record.target)) {
+                        seen.add(record.target);
+                        render(record.target);
+                    }
+                    for (const node of record.addedNodes) {
+                        if (node.nodeType === 1 && node.tagName !== 'svg' && !seen.has(node)) {
+                            seen.add(node);
+                            render(node);
+                        }
+                    }
+                }
             }
-        }).observe(document.body, {subtree:true, childList:true, attributes:true, attributeFilter:['class']});
+        }).observe(root, {subtree:true, childList:true, attributes:true, attributeFilter:['class']});
     }
     window.BMIcons = Object.freeze({render, create, missing:() => Array.from(missing)});
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, {once:true});
